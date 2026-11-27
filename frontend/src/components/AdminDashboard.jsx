@@ -22,6 +22,25 @@ export default function AdminDashboard({ onLogout }) {
     }
   };
 
+  // Orders State
+  const [orders, setOrders] = useState([]);
+  const [orderSearchTerm, setOrderSearchTerm] = useState('');
+  const [selectedOrderStatusFilter, setSelectedOrderStatusFilter] = useState('ALL');
+  const [viewingOrderDetail, setViewingOrderDetail] = useState(null);
+  const [selectedBillOrder, setSelectedBillOrder] = useState(null);
+
+  const fetchOrders = async () => {
+    try {
+      const res = await fetch('http://localhost:8080/api/orders');
+      if (res.ok) {
+        const data = await res.json();
+        setOrders(data);
+      }
+    } catch (err) {
+      console.error("Error fetching orders:", err);
+    }
+  };
+
   useEffect(() => {
     fetch('http://localhost:8080/api/cities')
       .then(res => res.json())
@@ -42,7 +61,51 @@ export default function AdminDashboard({ onLogout }) {
       .catch(err => console.error("Error fetching shops:", err));
 
     fetchProducts();
+    fetchOrders();
   }, []);
+
+  const handleUpdateOrderStatus = async (orderId, newStatus) => {
+    try {
+      const res = await fetch(`http://localhost:8080/api/orders/${orderId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus })
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setOrders(orders.map(o => o.id === orderId ? updated : o));
+        if (viewingOrderDetail && viewingOrderDetail.id === orderId) {
+          setViewingOrderDetail(updated);
+        }
+      }
+    } catch (err) {
+      console.error("Error updating order status:", err);
+    }
+  };
+
+  const handleDeleteOrder = async (orderId, storeName) => {
+    const confirmMsg = storeName 
+      ? `Are you sure you want to delete the order for "${storeName}"? This action cannot be undone.`
+      : `Are you sure you want to delete this order?`;
+    if (!window.confirm(confirmMsg)) return;
+
+    try {
+      const res = await fetch(`http://localhost:8080/api/orders/${orderId}`, {
+        method: 'DELETE'
+      });
+      if (res.ok || res.status === 204) {
+        setOrders(prev => prev.filter(o => o.id !== orderId));
+        if (selectedBillOrder && selectedBillOrder.id === orderId) {
+          setSelectedBillOrder(null);
+        }
+      } else {
+        alert('Failed to delete order. Server returned status: ' + res.status);
+      }
+    } catch (err) {
+      console.error("Error deleting order:", err);
+      alert('Error deleting order: ' + err.message);
+    }
+  };
 
   // View State for Clients tab
   const [selectedCityView, setSelectedCityView] = useState(null); // null = show cities, string = show shops in that city
@@ -293,7 +356,7 @@ export default function AdminDashboard({ onLogout }) {
                 <th>HSN Code</th>
                 <th style={{ textAlign: 'right' }}>Net Rate (₹)</th>
                 <th style={{ textAlign: 'center' }}>Tax (GST %)</th>
-                <th style={{ textAlign: 'right', background: 'rgba(99, 102, 241, 0.08)' }}>
+                <th style={{ textAlign: 'right', background: 'rgba(217, 119, 6, 0.08)' }}>
                   Rate (Excl. Tax)
                   <span className="th-subtext">Reduced after tax</span>
                 </th>
@@ -330,7 +393,7 @@ export default function AdminDashboard({ onLogout }) {
                         <small className="gst-split">({(product.taxGst / 2).toFixed(1)}% + {(product.taxGst / 2).toFixed(1)}%)</small>
                       </span>
                     </td>
-                    <td style={{ textAlign: 'right', background: 'rgba(99, 102, 241, 0.04)' }} className="rate-cell base-rate">
+                    <td style={{ textAlign: 'right', background: 'rgba(217, 119, 6, 0.04)' }} className="rate-cell base-rate">
                       ₹{Number(product.rate).toFixed(2)}
                     </td>
                     <td style={{ textAlign: 'right' }} className="tax-cell">
@@ -572,7 +635,7 @@ export default function AdminDashboard({ onLogout }) {
                   </div>
                   <div className="form-group">
                     <label>City</label>
-                    <div className="input-wrapper" style={{ background: 'rgba(15, 23, 42, 0.4)', borderRadius: '12px', padding: '14px 16px', color: 'var(--text-muted)' }}>
+                    <div className="input-wrapper" style={{ background: '#f5ede3', borderRadius: '12px', padding: '14px 16px', color: '#57534e', border: '1.5px solid #e7ded3' }}>
                       {newShop.city || selectedCityView}
                     </div>
                   </div>
@@ -684,8 +747,344 @@ export default function AdminDashboard({ onLogout }) {
     );
   };
 
+  const numberToWords = (num) => {
+    if (!num || isNaN(num)) return "Zero Rupees Only";
+    const a = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 
+               'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+    const b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+    const inWords = (n) => {
+      if (n < 20) return a[n];
+      if (n < 100) return b[Math.floor(n / 10)] + (n % 10 !== 0 ? ' ' + a[n % 10] : '');
+      if (n < 1000) return a[Math.floor(n / 100)] + ' Hundred' + (n % 100 !== 0 ? ' and ' + inWords(n % 100) : '');
+      if (n < 100000) return inWords(Math.floor(n / 1000)) + ' Thousand' + (n % 1000 !== 0 ? ' ' + inWords(n % 1000) : '');
+      if (n < 10000000) return inWords(Math.floor(n / 100000)) + ' Lakh' + (n % 100000 !== 0 ? ' ' + inWords(n % 100000) : '');
+      return inWords(Math.floor(n / 10000000)) + ' Crore' + (n % 10000000 !== 0 ? ' ' + inWords(n % 10000000) : '');
+    };
+
+    const whole = Math.floor(num);
+    const fraction = Math.round((num - whole) * 100);
+    let res = inWords(whole) + ' Rupees';
+    if (fraction > 0) {
+      res += ' and ' + inWords(fraction) + ' Paise';
+    }
+    return res + ' Only';
+  };
+
+  const renderBillView = (order) => {
+    const shop = order.shop || {};
+    const cityName = shop.city?.name || (typeof shop.city === 'string' ? shop.city : 'N/A');
+    const ownerName = shop.owner || 'N/A';
+    const contactNumber = shop.contact || 'N/A';
+
+    return (
+      <div className="bill-view-wrapper fade-in">
+        {/* Top actions toolbar (hidden during printing) */}
+        <div className="bill-top-actions no-print">
+          <button 
+            type="button" 
+            className="bill-back-btn" 
+            onClick={() => setSelectedBillOrder(null)}
+          >
+            ← Back to Store Orders
+          </button>
+          <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+            <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>
+              Order: <strong style={{ color: 'var(--text-main)' }}>{order.orderNumber}</strong>
+            </span>
+            <button 
+              type="button" 
+              className="bill-print-btn" 
+              onClick={() => window.print()}
+            >
+              🖨️ Print Bill / Invoice
+            </button>
+            <button 
+              type="button" 
+              className="bill-delete-btn" 
+              onClick={() => handleDeleteOrder(order.id, shop.name || order.orderNumber)}
+            >
+              🗑️ Delete Order
+            </button>
+          </div>
+        </div>
+
+        {/* Printable Bill Document */}
+        <div className="printable-bill-paper">
+          {/* Bill Header */}
+          <div className="bill-header-row">
+            <div>
+              <h1 className="bill-brand-title">SHIVA SHANMUGA TRADER</h1>
+              <p className="bill-brand-subtitle">General Wholesale & Supply Order Booking</p>
+              <p className="bill-brand-subtitle" style={{ fontSize: '12px', marginTop: '3px' }}>GSTIN: 33AAAAA0000A1Z5 • Phone: +91 98765 43210</p>
+            </div>
+            <div className="bill-badge-title">
+              <span className="bill-type-tag">TAX INVOICE / BILL</span>
+              <div className="bill-num"><strong>Bill No:</strong> {order.orderNumber || ('ORD-' + order.id)}</div>
+              <div className="bill-num" style={{ fontSize: '13px', color: '#64748b', marginTop: '2px' }}>
+                <strong>Date:</strong> {order.orderDate}
+              </div>
+            </div>
+          </div>
+
+          {/* Shop and Order Metadata Grid */}
+          <div className="bill-meta-grid">
+            <div>
+              <div className="bill-meta-box-title">STORE / CUSTOMER DETAILS</div>
+              <div className="bill-store-name">{shop.name || 'Store Name'}</div>
+              <div className="bill-store-field">
+                <strong>City:</strong> <span>{cityName}</span>
+              </div>
+              <div className="bill-store-field">
+                <strong>Owner Name:</strong> <span>{ownerName}</span>
+              </div>
+              <div className="bill-store-field">
+                <strong>Mobile Number:</strong> <span style={{ fontWeight: '700', color: '#0f172a' }}>{contactNumber}</span>
+              </div>
+              {shop.address && shop.address !== 'Not Provided' && (
+                <div className="bill-store-field">
+                  <strong>Address:</strong> <span>{shop.address}</span>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className="bill-meta-box-title">BILLING & DISPATCH INFO</div>
+              <div className="bill-store-field">
+                <strong>Bill Date:</strong> <span>{order.orderDate}</span>
+              </div>
+              <div className="bill-store-field">
+                <strong>Order Ref:</strong> <span>{order.orderNumber}</span>
+              </div>
+              <div className="bill-store-field">
+                <strong>Booked By:</strong> <span>{order.salesRepName || 'Sales Rep'}</span>
+              </div>
+              <div className="bill-store-field">
+                <strong>Payment Mode:</strong> <span>Credit / Wholesale Account</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Ordered Items Table */}
+          <div className="bill-table-wrapper">
+            <table className="bill-invoice-table">
+              <thead>
+                <tr>
+                  <th style={{ width: '35px', textAlign: 'center' }}>#</th>
+                  <th>Product Description</th>
+                  <th style={{ width: '85px', textAlign: 'center' }}>HSN</th>
+                  <th style={{ width: '55px', textAlign: 'center' }}>Qty</th>
+                  <th style={{ width: '55px', textAlign: 'center' }}>Free</th>
+                  <th style={{ width: '90px', textAlign: 'right' }}>Rate (₹)</th>
+                  <th style={{ width: '65px', textAlign: 'center' }}>GST %</th>
+                  <th style={{ width: '95px', textAlign: 'right' }}>Base (₹)</th>
+                  <th style={{ width: '105px', textAlign: 'right' }}>Amount (₹)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {order.items && order.items.length > 0 ? order.items.map((it, idx) => (
+                  <tr key={it.id || idx}>
+                    <td style={{ textAlign: 'center', color: '#64748b' }}>{idx + 1}</td>
+                    <td><strong>{it.productName || (it.product ? it.product.name : 'Item')}</strong></td>
+                    <td style={{ textAlign: 'center', fontFamily: 'monospace' }}>{it.hsnCode || '—'}</td>
+                    <td style={{ textAlign: 'center', fontWeight: '700' }}>{it.quantity}</td>
+                    <td style={{ textAlign: 'center', color: it.free > 0 ? '#059669' : '#94a3b8', fontWeight: '600' }}>
+                      {it.free > 0 ? `+${it.free}` : '0'}
+                    </td>
+                    <td style={{ textAlign: 'right', fontWeight: '600' }}>₹{Number(it.netRate).toFixed(2)}</td>
+                    <td style={{ textAlign: 'center' }}>{it.taxGst}%</td>
+                    <td style={{ textAlign: 'right', color: '#475569' }}>₹{Number(it.rate).toFixed(2)}</td>
+                    <td style={{ textAlign: 'right', fontWeight: '700' }}>₹{Number(it.amount).toFixed(2)}</td>
+                  </tr>
+                )) : (
+                  <tr>
+                    <td colSpan="9" style={{ textAlign: 'center', padding: '20px' }}>No items in this order.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Bill Summary & Totals */}
+          <div className="bill-summary-row">
+            <div className="bill-words-box">
+              <div style={{ fontWeight: '700', marginBottom: '6px', color: '#0f172a' }}>Amount in Words:</div>
+              <div style={{ fontStyle: 'italic', lineHeight: '1.4' }}>{numberToWords(order.grandTotal)}</div>
+              
+              <div style={{ marginTop: '14px', fontSize: '12px', color: '#64748b', borderTop: '1px dashed #cbd5e1', paddingTop: '10px' }}>
+                <strong>Total Items:</strong> {order.totalQuantity} Units
+                {order.totalFree > 0 && <span> (+ {order.totalFree} Complimentary Free)</span>}
+              </div>
+            </div>
+
+            <div>
+              <table className="bill-totals-table">
+                <tbody>
+                  <tr>
+                    <td style={{ color: '#475569' }}>Taxable Base Amount:</td>
+                    <td style={{ textAlign: 'right', fontWeight: '600' }}>
+                      ₹{(Number(order.grandTotal || 0) - Number(order.totalTaxAmount || 0)).toFixed(2)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style={{ color: '#475569' }}>Total GST Tax Amount:</td>
+                    <td style={{ textAlign: 'right', fontWeight: '600', color: '#d97706' }}>
+                      ₹{Number(order.totalTaxAmount || 0).toFixed(2)}
+                    </td>
+                  </tr>
+                  <tr className="bill-grand-total-row">
+                    <td>GRAND TOTAL:</td>
+                    <td style={{ textAlign: 'right' }}>
+                      ₹{Number(order.grandTotal || 0).toFixed(2)}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Signatures & Terms */}
+          <div className="bill-signatures-row">
+            <div>
+              <div style={{ fontSize: '11px', color: '#64748b', lineHeight: '1.5' }}>
+                <div>• Goods once sold will not be taken back without prior notice.</div>
+                <div>• Subject to local wholesale jurisdiction.</div>
+              </div>
+            </div>
+            <div className="bill-sign-box">
+              <div style={{ fontWeight: '700', color: '#0f172a', marginBottom: '40px' }}>For SHIVA SHANMUGA TRADER</div>
+              <div>Authorized Signatory</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderOrdersTab = () => {
+    if (selectedBillOrder) {
+      return renderBillView(selectedBillOrder);
+    }
+
+    const filteredOrders = orders.filter(o => {
+      return !orderSearchTerm ||
+        (o.shop?.name && o.shop.name.toLowerCase().includes(orderSearchTerm.toLowerCase())) ||
+        (o.shop?.city?.name && o.shop.city.name.toLowerCase().includes(orderSearchTerm.toLowerCase())) ||
+        (o.shop?.city && typeof o.shop.city === 'string' && o.shop.city.toLowerCase().includes(orderSearchTerm.toLowerCase())) ||
+        (o.orderNumber && o.orderNumber.toLowerCase().includes(orderSearchTerm.toLowerCase()));
+    });
+
+    const totalRevenue = orders.reduce((acc, o) => acc + (o.grandTotal || 0), 0);
+    const totalUnits = orders.reduce((acc, o) => acc + (o.totalQuantity || 0), 0);
+
+    return (
+      <div className="content-section fade-in">
+        <div className="section-header">
+          <div>
+            <h2>Store Orders</h2>
+            <p className="section-subtitle">Select any store name to view and print the order bill</p>
+          </div>
+          <button 
+            className="submit-btn" 
+            style={{ margin: 0, padding: '10px 20px', fontSize: '14px' }}
+            onClick={fetchOrders}
+          >
+            ↻ Refresh Orders
+          </button>
+        </div>
+
+        {/* Quick Summary Cards */}
+        <div className="product-summary-bar">
+          <div className="summary-item">
+            <span className="summary-label">Total Store Orders</span>
+            <span className="summary-val">{orders.length}</span>
+          </div>
+          <div className="summary-item">
+            <span className="summary-label">Total Sales Volume</span>
+            <span className="summary-val" style={{ color: '#b45309' }}>₹{totalRevenue.toFixed(2)}</span>
+          </div>
+          <div className="summary-item">
+            <span className="summary-label">Total Units Booked</span>
+            <span className="summary-val">{totalUnits}</span>
+          </div>
+        </div>
+
+        {/* Search */}
+        <div className="product-filter-bar" style={{ marginBottom: '20px' }}>
+          <div className="product-search-wrapper" style={{ width: '100%' }}>
+            <input
+              type="text"
+              placeholder="Search by store name, city, or order number..."
+              value={orderSearchTerm}
+              onChange={(e) => setOrderSearchTerm(e.target.value)}
+              className="search-input"
+              style={{ maxWidth: '100%' }}
+            />
+          </div>
+        </div>
+
+        {/* Store Orders List - Showing Store Names */}
+        <div className="store-orders-grid">
+          {filteredOrders.length > 0 ? filteredOrders.map(ord => (
+            <div 
+              key={ord.id} 
+              className="store-order-card-row"
+              onClick={() => setSelectedBillOrder(ord)}
+            >
+              <div className="store-order-main-info">
+                <div className="store-order-name">
+                  <span>🏪</span>
+                  <span>{ord.shop?.name || 'Unnamed Store'}</span>
+                  <span className="store-order-city-pill">{ord.shop?.city?.name || ord.shop?.city || 'City'}</span>
+                </div>
+                <div className="store-order-subtext">
+                  <span><strong>Owner:</strong> {ord.shop?.owner || 'N/A'}</span>
+                  <span>•</span>
+                  <span><strong>Mobile:</strong> {ord.shop?.contact || 'N/A'}</span>
+                  <span>•</span>
+                  <span><strong>Date:</strong> {ord.orderDate}</span>
+                  <span>•</span>
+                  <span><strong>Order No:</strong> {ord.orderNumber || ('ORD-' + ord.id)}</span>
+                </div>
+              </div>
+              <div className="store-order-side-info">
+                <div className="store-order-amount-box">
+                  <div className="store-order-amount-label">{ord.totalQuantity} items {ord.totalFree > 0 ? `(+${ord.totalFree} Free)` : ''}</div>
+                  <div className="store-order-amount-val">₹{Number(ord.grandTotal || 0).toFixed(2)}</div>
+                </div>
+                <div className="store-order-actions-col">
+                  <button 
+                    type="button" 
+                    className="store-order-bill-btn"
+                    onClick={(e) => { e.stopPropagation(); setSelectedBillOrder(ord); }}
+                  >
+                    🖨️ View & Print Bill
+                  </button>
+                  <button 
+                    type="button" 
+                    className="store-order-delete-btn"
+                    onClick={(e) => { e.stopPropagation(); handleDeleteOrder(ord.id, ord.shop?.name || ord.orderNumber); }}
+                  >
+                    🗑️ Delete Order
+                  </button>
+                </div>
+              </div>
+            </div>
+          )) : (
+            <div className="placeholder-box" style={{ width: '100%', padding: '40px' }}>
+              <p>No store orders found.</p>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   const renderContent = () => {
     switch (activeTab) {
+      case 'orders':
+        return renderOrdersTab();
+
       case 'inventory':
         return renderInventoryTab();
 
@@ -693,14 +1092,21 @@ export default function AdminDashboard({ onLogout }) {
         return renderClientsTab();
 
       case 'dashboard':
-      default:
+      default: {
+        const totalSalesToday = orders.reduce((acc, o) => acc + (o.grandTotal || 0), 0);
+
         return (
           <div className="fade-in">
             <div className="stats-grid">
               <div className="stat-card">
-                <h3>Total Orders Today</h3>
-                <p className="stat-value">0</p>
-                <span className="stat-change text-neutral">No orders yet</span>
+                <h3>Total Orders</h3>
+                <p className="stat-value">{orders.length}</p>
+                <span className="stat-change text-neutral">{orders.length > 0 ? `${orders.length} orders recorded` : 'No orders yet'}</span>
+              </div>
+              <div className="stat-card">
+                <h3>Total Sales Volume</h3>
+                <p className="stat-value">₹{totalSalesToday.toFixed(2)}</p>
+                <span className="stat-change text-neutral">Total revenue booked</span>
               </div>
               <div className="stat-card">
                 <h3>Total Products</h3>
@@ -715,15 +1121,73 @@ export default function AdminDashboard({ onLogout }) {
             </div>
 
             <div className="content-section">
-              <h2>Incoming Orders (Awaiting Approval)</h2>
-              <div className="order-list">
-                <div className="placeholder-box" style={{ width: '100%' }}>
-                  <p>No incoming orders at the moment.</p>
-                </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                <h2 style={{ margin: 0 }}>Recent Store Orders</h2>
+                <button 
+                  className="submit-btn" 
+                  style={{ margin: 0, padding: '8px 16px', fontSize: '13px' }}
+                  onClick={() => { setActiveTab('orders'); setSelectedBillOrder(null); }}
+                >
+                  View All Orders →
+                </button>
+              </div>
+
+              <div className="store-orders-grid">
+                {orders.length > 0 ? (
+                  orders.slice(0, 5).map(ord => (
+                    <div 
+                      key={ord.id} 
+                      className="store-order-card-row"
+                      onClick={() => { setActiveTab('orders'); setSelectedBillOrder(ord); }}
+                    >
+                      <div className="store-order-main-info">
+                        <div className="store-order-name">
+                          <span>🏪</span>
+                          <span>{ord.shop?.name || 'Unnamed Store'}</span>
+                          <span className="store-order-city-pill">{ord.shop?.city?.name || ord.shop?.city || 'City'}</span>
+                        </div>
+                        <div className="store-order-subtext">
+                          <span><strong>Owner:</strong> {ord.shop?.owner || 'N/A'}</span>
+                          <span>•</span>
+                          <span><strong>Mobile:</strong> {ord.shop?.contact || 'N/A'}</span>
+                          <span>•</span>
+                          <span><strong>Date:</strong> {ord.orderDate}</span>
+                        </div>
+                      </div>
+                      <div className="store-order-side-info">
+                        <div className="store-order-amount-box">
+                          <div className="store-order-amount-label">{ord.totalQuantity} items</div>
+                          <div className="store-order-amount-val">₹{Number(ord.grandTotal || 0).toFixed(2)}</div>
+                        </div>
+                        <div className="store-order-actions-col">
+                          <button 
+                            type="button" 
+                            className="store-order-bill-btn"
+                            onClick={(e) => { e.stopPropagation(); setActiveTab('orders'); setSelectedBillOrder(ord); }}
+                          >
+                            🖨️ Bill
+                          </button>
+                          <button 
+                            type="button" 
+                            className="store-order-delete-btn"
+                            onClick={(e) => { e.stopPropagation(); handleDeleteOrder(ord.id, ord.shop?.name || ord.orderNumber); }}
+                          >
+                            🗑️ Delete
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="placeholder-box" style={{ width: '100%' }}>
+                    <p>No store orders recorded yet.</p>
+                  </div>
+                )}
               </div>
             </div>
           </div>
         );
+      }
     }
   };
 
@@ -731,16 +1195,21 @@ export default function AdminDashboard({ onLogout }) {
     <div className="dashboard-container admin-theme">
       <aside className="sidebar">
         <div className="sidebar-header">
-          <h2>Wholesale Admin</h2>
+          <h2>Shiva Shanmuga Trader</h2>
         </div>
         <nav className="sidebar-nav">
           <button
             className={`nav-item ${activeTab === 'dashboard' ? 'active' : ''}`}
-            onClick={() => { setActiveTab('dashboard'); setSelectedCityView(null); }}
+            onClick={() => { setActiveTab('dashboard'); setSelectedCityView(null); setSelectedBillOrder(null); }}
           >
             Dashboard
           </button>
-          <button className="nav-item">All Orders</button>
+          <button 
+            className={`nav-item ${activeTab === 'orders' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('orders'); setSelectedCityView(null); setSelectedBillOrder(null); }}
+          >
+            All Orders {orders.length > 0 && <span style={{ background: 'var(--primary)', color: 'white', padding: '2px 8px', borderRadius: '10px', fontSize: '11px', marginLeft: '6px' }}>{orders.length}</span>}
+          </button>
           <button
             className={`nav-item ${activeTab === 'inventory' ? 'active' : ''}`}
             onClick={() => { setActiveTab('inventory'); setSelectedCityView(null); }}
@@ -763,8 +1232,8 @@ export default function AdminDashboard({ onLogout }) {
         <header className="dashboard-header">
           <h1>Central Dashboard</h1>
           <div className="user-profile">
-            <div className="avatar">AW</div>
-            <span>Admin Wholesale</span>
+            <div className="avatar">SST</div>
+            <span>Shiva Shanmuga Trader</span>
           </div>
         </header>
 

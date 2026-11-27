@@ -63,10 +63,10 @@ export default function RegisterForm() {
             style={{ 
               width: '100%', 
               padding: '12px 14px', 
-              borderRadius: '8px', 
-              border: '1.5px solid #e2e8f0', 
-              background: '#f8fafc', 
-              color: '#1e293b', 
+              borderRadius: '12px', 
+              border: '1.5px solid #e7ded3', 
+              background: '#ffffff', 
+              color: '#292524', 
               fontSize: '14px',
               fontFamily: 'inherit',
               cursor: 'pointer' 
